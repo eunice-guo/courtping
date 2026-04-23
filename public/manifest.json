@@ -1,0 +1,16 @@
+{
+  "name": "CourtPing",
+  "short_name": "CourtPing",
+  "description": "Tennis court check-in — track every session, zero effort.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAFAFA",
+  "theme_color": "#10b981",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

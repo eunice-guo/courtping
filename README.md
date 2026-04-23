@@ -1,36 +1,42 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# CourtPing
 
-## Getting Started
+Mobile-first tennis court check-in for Murray Park, Long Island City. Auto check-in
+via browser geolocation, anonymous realtime availability, Instagram-style session
+feed, streak tracking.
 
-First, run the development server:
+Stack: Next.js 16 + React 19, Supabase (Auth + Postgres + Realtime + RLS), Leaflet +
+OpenStreetMap, Tailwind v4. All on free tiers.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+## Local setup (3 steps)
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+1. **Supabase project** — create at https://supabase.com, run `supabase/schema.sql` in the SQL editor, enable Google OAuth + email magic link under Authentication → Providers, set Site URL = `http://localhost:3000`.
+2. **Environment** — copy `.env.local.example` → `.env.local` and fill in `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` from the Supabase project settings.
+3. **Run** — `npm install && npm run dev`, open http://localhost:3000.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Deploy to Vercel
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+1. Push this repo to GitHub.
+2. Import the repo on vercel.com.
+3. Add the same two env vars in the Vercel dashboard.
+4. In Supabase → Authentication → URL Configuration, add the Vercel URL to "Redirect URLs".
 
-## Learn More
+HTTPS is automatic on Vercel (required for `navigator.geolocation`).
 
-To learn more about Next.js, take a look at the following resources:
+## Adding more courts
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+The schema supports multiple courts (see `supabase/schema.sql`), but the UI is
+hardcoded to Murray Park via `lib/types.ts`. To add another:
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+1. `insert into public.courts (name, address, latitude, longitude) values (...);`
+2. Generalize `MURRAY_PARK` in `lib/types.ts` to a fetched list and let users pick.
 
-## Deploy on Vercel
+## Testing without travel
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Append `?fast=1` to the URL — dwell time shortens to 30 seconds. Then use
+Chrome DevTools → Sensors → Location to spoof coordinates to
+`40.7473657, -73.9494891` (Murray Park).
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Privacy
+
+See [`PRIVACY.md`](PRIVACY.md). Short version: we never store coordinates, and no
+player ever sees who's on court — only the count.
