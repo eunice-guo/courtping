@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { MURRAY_PARK } from "@/lib/types";
+import { DEFAULT_TOTAL_SPOTS } from "@/lib/types";
 
 function statusFor(inUse: number, total: number) {
   const open = total - inUse;
@@ -37,7 +37,13 @@ function statusFor(inUse: number, total: number) {
 
 const POLL_MS = 5_000;
 
-export function AvailabilityBadge({ courtId }: { courtId: string | null }) {
+export function AvailabilityBadge({
+  courtId,
+  totalSpots = DEFAULT_TOTAL_SPOTS,
+}: {
+  courtId: string | null;
+  totalSpots?: number;
+}) {
   const [count, setCount] = useState<number | null>(null);
 
   useEffect(() => {
@@ -54,7 +60,7 @@ export function AvailabilityBadge({ courtId }: { courtId: string | null }) {
     }
 
     fetchCount();
-    const pollId = setInterval(fetchCount, POLL_MS); // polling fallback
+    const pollId = setInterval(fetchCount, POLL_MS);
 
     const channel = supabase
       .channel(`presence-${courtId}`)
@@ -78,8 +84,7 @@ export function AvailabilityBadge({ courtId }: { courtId: string | null }) {
   }, [courtId]);
 
   const inUse = count ?? 0;
-  const total = MURRAY_PARK.total_spots;
-  const s = statusFor(inUse, total);
+  const s = statusFor(inUse, totalSpots);
 
   return (
     <div
@@ -89,7 +94,7 @@ export function AvailabilityBadge({ courtId }: { courtId: string | null }) {
         <span className="text-2xl">{s.dot}</span>
         <div>
           <div className="text-lg font-semibold">
-            {count === null ? "—" : `${inUse} / ${total} in use`}
+            {count === null ? "—" : `${inUse} / ${totalSpots} in use`}
           </div>
           <div className="text-sm opacity-80">{s.label}</div>
         </div>

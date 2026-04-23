@@ -41,7 +41,9 @@ create table public.courts (
 );
 
 insert into public.courts (name, address, latitude, longitude)
-values ('Murray Park', '10-38 45th Ave, Long Island City, NY 11101', 40.7473657, -73.9494891);
+values
+  ('Murray Park',         '10-38 45th Ave, Long Island City, NY 11101', 40.7473657, -73.9494891),
+  ('Hunters Point Park',  '48-21 5th St, Long Island City, NY 11101',   40.7439920, -73.9559900);
 
 -- =========================================================================
 -- 3. SESSIONS

@@ -92,7 +92,7 @@ export default function LoginPage() {
         )}
 
         <p className="text-center text-xs text-zinc-400 leading-relaxed">
-          We only detect when you arrive and leave Murray Park.
+          We only detect when you arrive and leave a tennis court.
           <br />
           Your location stays on your device.
         </p>

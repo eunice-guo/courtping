@@ -1,10 +1,10 @@
 "use client";
 
-import { MapContainer, TileLayer, Marker, Popup, Circle } from "react-leaflet";
-import L from "leaflet";
-import { MURRAY_PARK } from "@/lib/types";
+import { MapContainer, TileLayer, Marker, Popup, Circle, useMap } from "react-leaflet";
+import L, { LatLngBoundsExpression } from "leaflet";
+import { useEffect } from "react";
+import type { Court } from "@/lib/types";
 
-// Fix default marker icons (Leaflet + Next.js asset pipeline)
 const icon = L.icon({
   iconUrl:
     "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/images/marker-icon.png",
@@ -18,8 +18,28 @@ const icon = L.icon({
   shadowSize: [41, 41],
 });
 
-export function CourtMap({ liveUsers }: { liveUsers: number }) {
-  const center: [number, number] = [MURRAY_PARK.latitude, MURRAY_PARK.longitude];
+function FitBounds({ courts }: { courts: Court[] }) {
+  const map = useMap();
+  useEffect(() => {
+    if (courts.length === 0) return;
+    if (courts.length === 1) {
+      map.setView([courts[0].latitude, courts[0].longitude], 16);
+      return;
+    }
+    const bounds: LatLngBoundsExpression = courts.map(
+      (c) => [c.latitude, c.longitude] as [number, number],
+    );
+    map.fitBounds(bounds, { padding: [40, 40] });
+  }, [courts, map]);
+  return null;
+}
+
+export function CourtMap({ courts }: { courts: Court[] }) {
+  const fallback: [number, number] = [40.7473657, -73.9494891];
+  const center: [number, number] =
+    courts.length > 0
+      ? [courts[0].latitude, courts[0].longitude]
+      : fallback;
   return (
     <div className="h-64 w-full overflow-hidden">
       <MapContainer
@@ -32,17 +52,19 @@ export function CourtMap({ liveUsers }: { liveUsers: number }) {
           attribution='&copy; <a href="https://openstreetmap.org/copyright">OpenStreetMap</a>'
           url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
-        <Circle
-          center={center}
-          radius={MURRAY_PARK.radius_meters}
-          pathOptions={{
-            color: liveUsers > 0 ? "#10b981" : "#a1a1aa",
-            fillOpacity: 0.15,
-          }}
-        />
-        <Marker position={center} icon={icon}>
-          <Popup>{MURRAY_PARK.name}</Popup>
-        </Marker>
+        <FitBounds courts={courts} />
+        {courts.map((c) => (
+          <div key={c.id}>
+            <Circle
+              center={[c.latitude, c.longitude]}
+              radius={c.radius_meters}
+              pathOptions={{ color: "#10b981", fillOpacity: 0.15 }}
+            />
+            <Marker position={[c.latitude, c.longitude]} icon={icon}>
+              <Popup>{c.name}</Popup>
+            </Marker>
+          </div>
+        ))}
       </MapContainer>
     </div>
   );

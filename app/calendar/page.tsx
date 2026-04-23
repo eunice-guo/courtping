@@ -4,7 +4,6 @@ import { AppShell } from "@/components/AppShell";
 import { SessionCard } from "@/components/SessionCard";
 import { StreakBanner } from "@/components/StreakBanner";
 import { computeStreak, encouragementFor } from "@/lib/encouragement";
-import { MURRAY_PARK } from "@/lib/types";
 
 export default async function CalendarPage() {
   const supabase = await createClient();
@@ -13,14 +12,21 @@ export default async function CalendarPage() {
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const { data: sessions } = await supabase
-    .from("sessions")
-    .select("id, started_at, ended_at, duration_minutes, court_id")
-    .eq("user_id", user.id)
-    .order("started_at", { ascending: false })
-    .limit(100);
+  const [{ data: sessionsData }, { data: courtsData }] = await Promise.all([
+    supabase
+      .from("sessions")
+      .select("id, started_at, ended_at, duration_minutes, court_id")
+      .eq("user_id", user.id)
+      .order("started_at", { ascending: false })
+      .limit(100),
+    supabase.from("courts").select("id, name"),
+  ]);
 
-  const rows = sessions ?? [];
+  const rows = sessionsData ?? [];
+  const courtById = new Map(
+    (courtsData ?? []).map((c) => [c.id, c.name as string]),
+  );
+
   const dates = rows
     .filter((r) => r.started_at)
     .map((r) => new Date(r.started_at as string));
@@ -63,7 +69,8 @@ export default async function CalendarPage() {
         {rows.length === 0 && (
           <div className="text-center py-16 text-sm text-zinc-500">
             <div className="text-4xl mb-3">🎾</div>
-            No sessions yet. Head to Murray Park and we&apos;ll log your first one.
+            No sessions yet. Walk into a court&apos;s radius and we&apos;ll log
+            your first one.
           </div>
         )}
         {rows.map((r, i) => {
@@ -80,7 +87,7 @@ export default async function CalendarPage() {
               startedAt={r.started_at}
               endedAt={r.ended_at}
               durationMin={r.duration_minutes}
-              courtName={MURRAY_PARK.name}
+              courtName={courtById.get(r.court_id) ?? "Court"}
               encouragement={encouragement}
             />
           );
