@@ -6,6 +6,7 @@ import { haversine } from "@/lib/geolocation";
 import type { Court } from "@/lib/types";
 
 type Phase = "idle" | "checked_in";
+type PermState = "unknown" | "prompt" | "granted" | "denied";
 
 const POLL_MS = 10_000;
 
@@ -17,7 +18,7 @@ export function CheckinWatcher({
   courts: Court[];
 }) {
   const [phase, setPhase] = useState<Phase>("idle");
-  const [permissionError, setPermissionError] = useState<string | null>(null);
+  const [permState, setPermState] = useState<PermState>("unknown");
   const [closestCourt, setClosestCourt] = useState<Court | null>(null);
   const [distance, setDistance] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -26,8 +27,9 @@ export function CheckinWatcher({
   const sessionIdRef = useRef<string | null>(null);
   const sessionCourtRef = useRef<string | null>(null);
   const inFlightRef = useRef(false);
+  const pollStartedRef = useRef(false);
 
-  // Detect existing open session on mount
+  // Check existing session + geolocation permission on mount
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -51,6 +53,26 @@ export function CheckinWatcher({
         setPhase("checked_in");
       }
       setReady(true);
+
+      // Geolocation permission query (not supported on iOS Safari <16)
+      if (
+        typeof navigator !== "undefined" &&
+        "permissions" in navigator &&
+        navigator.permissions?.query
+      ) {
+        try {
+          const status = await navigator.permissions.query({
+            name: "geolocation" as PermissionName,
+          });
+          if (cancelled) return;
+          setPermState(status.state as PermState);
+          status.onchange = () => setPermState(status.state as PermState);
+        } catch {
+          setPermState("prompt");
+        }
+      } else {
+        setPermState("prompt");
+      }
     })();
     return () => {
       cancelled = true;
@@ -152,63 +174,57 @@ export function CheckinWatcher({
     }
   }, [userId]);
 
+  const runTick = useCallback(() => {
+    if (!("geolocation" in navigator) || courts.length === 0) return;
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        let nearest: Court | null = null;
+        let nearestDist = Infinity;
+        let insideCourt: Court | null = null;
+        for (const c of courts) {
+          const d = haversine(
+            { lat: pos.coords.latitude, lng: pos.coords.longitude },
+            { lat: c.latitude, lng: c.longitude },
+          );
+          if (d < nearestDist) {
+            nearestDist = d;
+            nearest = c;
+          }
+          if (d <= c.radius_meters && !insideCourt) {
+            insideCourt = c;
+          }
+        }
+        setClosestCourt(nearest);
+        setDistance(nearestDist);
+        setPermState("granted");
+
+        if (inFlightRef.current) return;
+        if (insideCourt && !sessionIdRef.current) {
+          void startSession(insideCourt);
+        } else if (!insideCourt && sessionIdRef.current) {
+          void endSession();
+        }
+      },
+      (err) => {
+        if (err.code === err.PERMISSION_DENIED) setPermState("denied");
+      },
+      { enableHighAccuracy: true, maximumAge: 5_000, timeout: 15_000 },
+    );
+  }, [courts, startSession, endSession]);
+
+  // Auto-poll once permission is granted
   useEffect(() => {
     if (!ready || courts.length === 0) return;
-    if (!("geolocation" in navigator)) {
-      setPermissionError("Geolocation not supported.");
-      return;
-    }
-    let cancelled = false;
-
-    function tick() {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          if (cancelled) return;
-          let nearest: Court | null = null;
-          let nearestDist = Infinity;
-          let insideCourt: Court | null = null;
-          for (const c of courts) {
-            const d = haversine(
-              { lat: pos.coords.latitude, lng: pos.coords.longitude },
-              { lat: c.latitude, lng: c.longitude },
-            );
-            if (d < nearestDist) {
-              nearestDist = d;
-              nearest = c;
-            }
-            if (d <= c.radius_meters && !insideCourt) {
-              insideCourt = c;
-            }
-          }
-          setClosestCourt(nearest);
-          setDistance(nearestDist);
-
-          if (inFlightRef.current) return;
-
-          if (insideCourt && !sessionIdRef.current) {
-            void startSession(insideCourt);
-          } else if (!insideCourt && sessionIdRef.current) {
-            void endSession();
-          }
-        },
-        (err) => {
-          if (err.code === err.PERMISSION_DENIED) {
-            setPermissionError(
-              "Location permission denied — grant access or use manual check-in.",
-            );
-          }
-        },
-        { enableHighAccuracy: true, maximumAge: 5_000, timeout: 15_000 },
-      );
-    }
-
-    tick();
-    const id = setInterval(tick, POLL_MS);
+    if (permState !== "granted") return;
+    if (pollStartedRef.current) return;
+    pollStartedRef.current = true;
+    runTick();
+    const id = setInterval(runTick, POLL_MS);
     return () => {
-      cancelled = true;
       clearInterval(id);
+      pollStartedRef.current = false;
     };
-  }, [ready, courts, startSession, endSession]);
+  }, [ready, permState, courts.length, runTick]);
 
   const isCheckedIn = phase === "checked_in";
   const checkedInCourt = isCheckedIn
@@ -230,17 +246,38 @@ export function CheckinWatcher({
           ⚠ {actionError}
         </div>
       )}
-      {permissionError && (
-        <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-sm text-amber-800">
-          {permissionError}
+
+      {permState === "denied" && (
+        <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-sm text-amber-900 space-y-1">
+          <p className="font-semibold">Location access is blocked.</p>
+          <p className="text-xs leading-relaxed">
+            iPhone: Settings → Apps → Safari (or Chrome) → Location → Allow. Then
+            reload this page. Manual check-in still works below.
+          </p>
+        </div>
+      )}
+
+      {permState === "prompt" && (
+        <div className="rounded-xl bg-white border border-zinc-200 shadow-sm p-3 space-y-2">
+          <p className="text-sm text-zinc-700 font-medium">
+            Enable location to auto check-in
+          </p>
+          <p className="text-[11px] text-zinc-500 leading-relaxed">
+            We only check whether you&apos;re inside a court&apos;s 50m radius.
+            Coordinates never leave your device.
+          </p>
+          <button
+            onClick={runTick}
+            className="w-full rounded-lg bg-emerald-500 text-white py-2.5 text-sm font-semibold active:scale-[0.99] transition"
+          >
+            Enable location
+          </button>
         </div>
       )}
 
       {isCheckedIn ? (
         <div className="rounded-xl bg-emerald-500 p-3 text-sm font-semibold text-white flex items-center justify-between">
-          <span>
-            🎾 Checked in at {checkedInCourt?.name ?? "court"}
-          </span>
+          <span>🎾 Checked in at {checkedInCourt?.name ?? "court"}</span>
           <button
             onClick={() => void endSession()}
             disabled={busy}
@@ -252,9 +289,7 @@ export function CheckinWatcher({
       ) : (
         <div className="rounded-xl bg-white border border-zinc-200 shadow-sm p-3 space-y-2">
           <div className="flex items-center justify-between text-xs text-zinc-500">
-            <span>
-              Nearest: {closestCourt?.name ?? "—"}
-            </span>
+            <span>Nearest: {closestCourt?.name ?? "—"}</span>
             <span className="font-mono">{distanceLabel}</span>
           </div>
           <button
