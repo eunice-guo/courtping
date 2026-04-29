@@ -6,7 +6,7 @@ import { haversine } from "@/lib/geolocation";
 import type { Court } from "@/lib/types";
 
 type Phase = "idle" | "checked_in";
-type PermState = "unknown" | "prompt" | "granted" | "denied";
+type GeoState = "idle" | "polling" | "denied";
 
 const POLL_MS = 10_000;
 
@@ -18,7 +18,7 @@ export function CheckinWatcher({
   courts: Court[];
 }) {
   const [phase, setPhase] = useState<Phase>("idle");
-  const [permState, setPermState] = useState<PermState>("unknown");
+  const [geoState, setGeoState] = useState<GeoState>("idle");
   const [closestCourt, setClosestCourt] = useState<Court | null>(null);
   const [distance, setDistance] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -27,9 +27,7 @@ export function CheckinWatcher({
   const sessionIdRef = useRef<string | null>(null);
   const sessionCourtRef = useRef<string | null>(null);
   const inFlightRef = useRef(false);
-  const pollStartedRef = useRef(false);
 
-  // Check existing session + geolocation permission on mount
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -53,26 +51,6 @@ export function CheckinWatcher({
         setPhase("checked_in");
       }
       setReady(true);
-
-      // Geolocation permission query (not supported on iOS Safari <16)
-      if (
-        typeof navigator !== "undefined" &&
-        "permissions" in navigator &&
-        navigator.permissions?.query
-      ) {
-        try {
-          const status = await navigator.permissions.query({
-            name: "geolocation" as PermissionName,
-          });
-          if (cancelled) return;
-          setPermState(status.state as PermState);
-          status.onchange = () => setPermState(status.state as PermState);
-        } catch {
-          setPermState("prompt");
-        }
-      } else {
-        setPermState("prompt");
-      }
     })();
     return () => {
       cancelled = true;
@@ -196,7 +174,7 @@ export function CheckinWatcher({
         }
         setClosestCourt(nearest);
         setDistance(nearestDist);
-        setPermState("granted");
+        setGeoState("polling");
 
         if (inFlightRef.current) return;
         if (insideCourt && !sessionIdRef.current) {
@@ -206,25 +184,17 @@ export function CheckinWatcher({
         }
       },
       (err) => {
-        if (err.code === err.PERMISSION_DENIED) setPermState("denied");
+        if (err.code === err.PERMISSION_DENIED) setGeoState("denied");
       },
       { enableHighAccuracy: true, maximumAge: 5_000, timeout: 15_000 },
     );
   }, [courts, startSession, endSession]);
 
-  // Auto-poll once permission is granted
   useEffect(() => {
-    if (!ready || courts.length === 0) return;
-    if (permState !== "granted") return;
-    if (pollStartedRef.current) return;
-    pollStartedRef.current = true;
-    runTick();
+    if (geoState !== "polling") return;
     const id = setInterval(runTick, POLL_MS);
-    return () => {
-      clearInterval(id);
-      pollStartedRef.current = false;
-    };
-  }, [ready, permState, courts.length, runTick]);
+    return () => clearInterval(id);
+  }, [geoState, runTick]);
 
   const isCheckedIn = phase === "checked_in";
   const checkedInCourt = isCheckedIn
@@ -247,7 +217,7 @@ export function CheckinWatcher({
         </div>
       )}
 
-      {permState === "denied" && (
+      {geoState === "denied" && (
         <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-sm text-amber-900 space-y-1">
           <p className="font-semibold">Location access is blocked.</p>
           <p className="text-xs leading-relaxed">
@@ -257,7 +227,7 @@ export function CheckinWatcher({
         </div>
       )}
 
-      {permState === "prompt" && (
+      {geoState === "idle" && ready && courts.length > 0 && (
         <div className="rounded-xl bg-white border border-zinc-200 shadow-sm p-3 space-y-2">
           <p className="text-sm text-zinc-700 font-medium">
             Enable location to auto check-in
